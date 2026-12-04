@@ -7,16 +7,15 @@ Automação para Windows que acompanha até duas tinctures na barra do **Path of
 ## Funcionalidades
 
 - Reconhece duas aparências de tincture nos cinco slots da barra e acompanha mudanças de posição.
-- Permite escolher os slots manualmente para itens com outra aparência.
 - Lê as teclas dos slots na configuração do PoE e envia um comando por vez, com um intervalo entre eles.
 - Identifica tinctures ativas ou em recarga pela borda e pela faixa abaixo do slot.
 - Pode salvar logs e recortes da barra para diagnóstico.
 
 ## Como usar
 
-1. Abra o aplicativo e escolha **W**, **botão direito do mouse** ou **W ou botão direito**.
-2. Marque **Encontrar as tinctures na barra** para usar o reconhecimento automático. Marque **Usar também a tincture B** se for usar duas.
-3. Clique em **Iniciar**, volte ao PoE e segure o botão de ataque. Pressione **F8** para pausar.
+1. Abra o aplicativo. O monitoramento começa automaticamente com as preferências salvas.
+2. Volte ao PoE e segure o botão de ataque configurado. A janela mostra os slots detectados para cada tincture.
+3. Para alterar o botão de ataque ou habilitar a segunda tincture, pressione **F8** ou clique em **Pausar**. Ajuste as opções e clique em **Iniciar** para retomar.
 
 O aplicativo atua com o PoE em primeiro plano. Por exemplo, se uma tincture reconhecida passar para o slot 4 e esse slot estiver associado a **E**, o aplicativo passa a usar **E**. Se você alterar as teclas no jogo, pause e clique em **Iniciar** outra vez para recarregar o `production_Config.ini`.
 
@@ -36,6 +35,16 @@ O projeto usa **C#**, **Windows Forms**, **.NET Framework** e APIs **Win32**.
 
 A compilação do detector precisa de duas imagens de referência locais, `belt.png` e `items.png`. Elas são incorporadas ao executável.
 
+## Testes
+
+Na raiz do projeto, execute no PowerShell do Windows com o .NET Framework 4.x instalado:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\run.ps1
+```
+
+A suíte compila o código-fonte atual e usa imagens sintéticas para verificar a localização da barra, o reconhecimento das tinctures e as transições entre ativação e recarga. Ela roda sem abrir o PoE ou enviar teclas e retorna código de saída 1 se um teste falhar.
+
 ## Download
 
-O executável para Windows será disponibilizado como anexo na página **Releases** do repositório.
+Baixe **TinctureHUD.exe** na [release mais recente para Windows](https://github.com/igorcastroo/poe1-auto-tincture/releases/latest).

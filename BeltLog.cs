@@ -16,7 +16,7 @@ internal sealed class BeltLog {
         Directory.CreateDirectory(session);
         writer=new StreamWriter(Path.Combine(session,"eventos.txt"),false,Encoding.UTF8);
         writer.AutoFlush=true; pictures=0;
-        Note("Início | A="+(cfg.Slot+1)+" | B="+(cfg.UseSecond?(cfg.Second.Slot+1).ToString():"desabilitada")+" | ataque="+new string[]{"W","botão direito","W ou botão direito"}[cfg.Trigger]);
+        Note("Início | B="+(cfg.UseSecond?"habilitada":"desabilitada")+" | ataque="+new string[]{"W","botão direito","W ou botão direito"}[cfg.Trigger]);
     }
     public void Note(string message) {
         if(writer!=null) writer.WriteLine(DateTimeOffset.Now.ToString("O")+" | "+message);

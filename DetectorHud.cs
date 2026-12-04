@@ -140,7 +140,8 @@ internal sealed class DetectorHud {
         for(int y=258;y<=260;y++) for(int x=332;x<=339;x++) {
             Color c=At(b,slot,x,y);
             if(c.R>210 && c.G>185 && c.B<210 && c.R>c.B+25) return Appearance.Cooldown;
-            if(c.R<80 && c.G<80 && c.B<90) empty++;
+            // The left edge and bottom row pick up changing background colors.
+            if(x>=337 && y<=259 && c.R<80 && c.G<80 && c.B<90) empty++;
         }
         for(int x=-14;x<=14;x++) {
             int y=176+(int)Math.Round(x*x*.024);
@@ -151,7 +152,7 @@ internal sealed class DetectorHud {
             }
         }
         if(gold>=15) return Appearance.Active;
-        return gold<5 && dark>=85 && empty>=15 ? Appearance.Ready : Appearance.Unknown;
+        return gold<5 && dark>=85 && empty>=5 ? Appearance.Ready : Appearance.Unknown;
     }
     public int FindItem(Bitmap frame,int item) {
         double best=100, second=double.MaxValue;

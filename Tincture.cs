@@ -6,19 +6,11 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.Xml.Serialization;
 
-public class SlotSettings {
-    public int Slot, X, Y;
-    public byte[] Ready, Active;
-    public int BarX, BarY;
-    public byte[] EmptyBar;
-}
-public class Settings : SlotSettings {
-    public Settings() { Slot=1; }
+public class Settings {
+    public string LastMonitor;
     public int Trigger = 2;
     public bool UseSecond;
-    public bool AutoSlots=true;
     public bool EnableDiagnostics=true;
-    public SlotSettings Second = new SlotSettings { Slot = 2 };
 }
 internal class SlotState {
     public Appearance? Previous;
@@ -48,6 +40,25 @@ internal class SlotState {
     public long PressDue;
 }
 
+internal sealed class SettingSwitch : CheckBox {
+    public SettingSwitch() { DoubleBuffered=true; }
+    protected override void OnPaint(PaintEventArgs e) {
+        var g=e.Graphics;
+        g.Clear(BackColor);
+        g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        TextRenderer.DrawText(g,Text,Font,ClientRectangle,ForeColor,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+        int x=Width-38, y=(Height-18)/2;
+        using(var track=new SolidBrush(Checked ? Color.FromArgb(176,111,36) : Color.DimGray)) {
+            g.FillEllipse(track,x,y,18,18);
+            g.FillRectangle(track,x+9,y,18,18);
+            g.FillEllipse(track,x+18,y,18,18);
+        }
+        g.FillEllipse(Brushes.Ivory,x+(Checked?20:2),y+2,14,14);
+        if(Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,ClientRectangle,ForeColor,BackColor);
+    }
+}
+
 public class Tincture : Form {
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -55,19 +66,17 @@ public class Tincture : Form {
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     readonly string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TinctureHUD", "config.xml");
-    readonly ComboBox trigger = new ComboBox(), slot = new ComboBox();
+    readonly ComboBox trigger = new ComboBox();
     readonly Label status = new Label();
     readonly Button run = new Button();
     readonly Timer timer = new Timer();
     readonly Stopwatch clock = Stopwatch.StartNew();
     Settings cfg = new Settings();
-    readonly ComboBox profile = new ComboBox();
-    readonly CheckBox useSecond = new CheckBox();
-    readonly CheckBox autoSlots = new CheckBox();
-    readonly CheckBox diagnostics = new CheckBox();
+    readonly CheckBox useSecond = new SettingSwitch();
+    readonly CheckBox diagnostics = new SettingSwitch();
+    readonly Label[] slots = { new Label(), new Label() };
     readonly int[] detectedSlots={-1,-1};
     readonly byte[] slotKeys=new byte[5];
-    SlotSettings Selected { get { return profile.SelectedIndex==1 ? cfg.Second : cfg; } }
     SlotState[] states;
     bool running;
     readonly DetectorHud hud = new DetectorHud();
@@ -84,54 +93,96 @@ public class Tincture : Form {
 
     public Tincture() {
         Text = "Tincture • PoE 1";
-        ClientSize = new Size(510, 300);
+        StartPosition = FormStartPosition.Manual;
+        ClientSize = new Size(510, 374);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         Font = new Font("Segoe UI", 10);
+        BackColor=Color.FromArgb(29,27,25);
+        ForeColor=Color.FromArgb(247,238,218);
+        Icon=Icon.ExtractAssociatedIcon(typeof(Tincture).Assembly.Location);
+        Controls.Add(new PictureBox { Image=Icon.ToBitmap(), SizeMode=PictureBoxSizeMode.Zoom, Bounds=new Rectangle(20,17,48,48) });
+        var title=new Label { Text="Tincture HUD", Font=new Font(Font.FontFamily,19,FontStyle.Bold), Bounds=new Rectangle(78,10,340,38) };
+        Controls.Add(title);
+        LabelAt("Path of Exile 1",80,47,250,24);
         try { using (var f = File.OpenRead(path)) cfg = (Settings)new XmlSerializer(typeof(Settings)).Deserialize(f); }
         catch (Exception) { cfg = new Settings(); }
-        LabelAt("Ativar durante o ataque com", 18, 16, 245, 25);
-        LabelAt("Slot da tincture", 279, 16, 195, 25);
-        Choice(trigger, 18, 44, 245, new string[]{"W","Botão direito","W ou botão direito"}, cfg.Trigger);
-        Choice(slot, 279, 44, 195, new string[]{"1","2","3","4","5"}, cfg.Slot);
-        LabelAt("Editar",18,91,62,28);
-        Choice(profile,82,91,145,new string[]{"Tincture A","Tincture B"},0);
-        useSecond.Text="Usar também a tincture B"; useSecond.SetBounds(244,91,248,30);
+        LabelAt("Slots detectados",22,91,150,28);
+        for(int i=0;i<slots.Length;i++) {
+            var label=slots[i];
+            label.SetBounds(207+i*145,84,136,32);
+            label.TextAlign=ContentAlignment.MiddleCenter;
+            label.BackColor=Color.FromArgb(57,43,29);
+            label.ForeColor=Color.Wheat;
+            Controls.Add(label);
+        }
+        DisplaySlots(-1,-1);
+        LabelAt("Ativar durante o ataque com",22,148,224,28);
+        Choice(trigger,260,144,227,new string[]{"W","Botão direito","W ou botão direito"},cfg.Trigger);
+        trigger.FlatStyle=FlatStyle.Flat;
+        trigger.BackColor=Color.FromArgb(62,57,50);
+        trigger.ForeColor=ForeColor;
+        useSecond.Text="Usar também a tincture B"; useSecond.SetBounds(22,186,465,30);
         useSecond.Checked=cfg.UseSecond; Controls.Add(useSecond);
-        useSecond.CheckedChanged+=delegate { cfg.UseSecond=useSecond.Checked; Save(); };
-        profile.SelectedIndexChanged+=delegate { slot.SelectedIndex=Selected.Slot; };
-        autoSlots.Text="Encontrar as tinctures na barra"; autoSlots.SetBounds(18,130,460,28);
-        autoSlots.Checked=cfg.AutoSlots; Controls.Add(autoSlots);
-        autoSlots.CheckedChanged+=delegate { cfg.AutoSlots=autoSlots.Checked; slot.Enabled=profile.Enabled=!cfg.AutoSlots; Save(); };
-        diagnostics.Text="Gravar log e prints"; diagnostics.SetBounds(18,157,460,25);
+        useSecond.CheckedChanged+=delegate { cfg.UseSecond=useSecond.Checked; DisplaySlots(-1,-1); Save(); };
+        diagnostics.Text="Gravar log e prints"; diagnostics.SetBounds(22,225,465,30);
         diagnostics.Checked=cfg.EnableDiagnostics; Controls.Add(diagnostics);
         diagnostics.CheckedChanged+=delegate { cfg.EnableDiagnostics=diagnostics.Checked; Save(); };
-        slot.Enabled=profile.Enabled=!cfg.AutoSlots;
-        run.SetBounds(18,199,215,34);
+        run.SetBounds(22,275,224,42);
+        run.FlatStyle=FlatStyle.Flat;
+        run.FlatAppearance.BorderSize=0;
+        run.BackColor=Color.FromArgb(239,167,66);
+        run.ForeColor=Color.FromArgb(35,26,16);
         run.Text = "Iniciar";
         run.Click += delegate {
             if (running) { Stop("Pausado."); return; }
-            if (!cfg.AutoSlots && cfg.UseSecond && cfg.Slot==cfg.Second.Slot) { status.Text="Escolha slots diferentes para A e B."; return; }
-            try { LoadKeys(); if(cfg.EnableDiagnostics) log.Start(cfg); }
-            catch(Exception e) { status.Text=e.Message; return; }
-            detectedSlots[0]=detectedSlots[1]=-1;
-            diagnostics.Enabled=autoSlots.Enabled=false;
-            hadHud=wasAttacking=hadFocus=null;
-            running = true; hud.Reset(); retry=0; states=new SlotState[]{new SlotState(),new SlotState()};
-            useSecond.Enabled=profile.Enabled=false;
-            run.Text = "Pausar"; trigger.Enabled = slot.Enabled = false;
-            status.Text = "Aguardando ataque no PoE 1. F8 pausa.";
+            StartMonitoring();
         };
         Controls.Add(run);
-        var folder=new Button(); folder.SetBounds(250,199,225,34); folder.Text="Abrir diagnóstico";
+        var folder=new Button(); folder.SetBounds(262,275,225,42); folder.Text="Abrir diagnóstico";
+        folder.FlatStyle=FlatStyle.Flat;
+        folder.FlatAppearance.BorderColor=Color.FromArgb(110,99,83);
         folder.Click+=delegate { Directory.CreateDirectory(log.Folder); Process.Start("explorer.exe", "\"" +log.Folder+ "\""); };
         Controls.Add(folder);
-        FormClosed+=delegate { log.Close(); };
-        status.SetBounds(18, 241, 476, 50); Controls.Add(status);
-        status.Text = "Detecção automática. F8 pausa.";
+        FormClosed+=delegate { timer.Dispose(); log.Close(); };
+        status.SetBounds(22,330,380,40); Controls.Add(status);
+        LabelAt("F8  Pausar",411,330,85,28);
         trigger.SelectedIndexChanged += delegate { cfg.Trigger = trigger.SelectedIndex; Save(); };
-        slot.SelectedIndexChanged += delegate { var item=Selected; if(item.Slot==slot.SelectedIndex)return; item.Slot = slot.SelectedIndex; item.Ready = item.Active = item.EmptyBar = null; Save(); status.Text = "Slot salvo."; };
         timer.Interval = 80; timer.Tick += delegate { try { Tick(); } catch (Exception e) { Stop(e.Message); } }; timer.Start();
+        Shown+=delegate { StartMonitoring(); };
+    }
+    protected override void OnLoad(EventArgs e) {
+        base.OnLoad(e);
+        Screen monitor = Array.Find(Screen.AllScreens, s => s.DeviceName == cfg.LastMonitor);
+        Rectangle area = (monitor ?? Screen.PrimaryScreen).WorkingArea;
+        Location = new Point(area.Left + Math.Max(0, (area.Width - Width) / 2),
+                             area.Top + Math.Max(0, (area.Height - Height) / 2));
+    }
+    protected override void OnFormClosed(FormClosedEventArgs e) {
+        Rectangle bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        string monitor = Screen.FromRectangle(bounds).DeviceName;
+        if(cfg.LastMonitor != monitor) {
+            cfg.LastMonitor = monitor;
+            try { Save(); }
+            catch(IOException error) { Debug.WriteLine(error); }
+            catch(UnauthorizedAccessException error) { Debug.WriteLine(error); }
+        }
+        base.OnFormClosed(e);
+    }
+    void DisplaySlots(int first,int second) {
+        slots[0].Text=first<0 ? "A · —" : "A · Slot "+(first+1);
+        slots[1].Visible=cfg.UseSecond;
+        slots[1].Text=second<0 ? "B · —" : "B · Slot "+(second+1);
+    }
+    void StartMonitoring() {
+        try { LoadKeys(); if(cfg.EnableDiagnostics) log.Start(cfg); }
+        catch(Exception e) { Stop(e.Message); return; }
+        detectedSlots[0]=detectedSlots[1]=-1;
+        diagnostics.Enabled=useSecond.Enabled=trigger.Enabled=false;
+        hadHud=wasAttacking=hadFocus=null;
+        running=true; hud.Reset(); retry=0; states=new SlotState[]{new SlotState(),new SlotState()};
+        run.Text="Pausar";
+        status.Text="Monitoramento ativo. Aguardando ataque no PoE 1.";
     }
     void LabelAt(string s,int x,int y,int w,int h) { var l=new Label(); l.Text=s; l.SetBounds(x,y,w,h); Controls.Add(l); }
     void Choice(ComboBox b,int x,int y,int w,string[] items,int selected) { b.DropDownStyle=ComboBoxStyle.DropDownList; b.Items.AddRange(items); b.SetBounds(x,y,w,30); b.SelectedIndex=Math.Max(0,Math.Min(selected,items.Length-1)); Controls.Add(b); }
@@ -160,10 +211,11 @@ public class Tincture : Form {
     }
     void Stop(string message) {
         running=false;
+        DisplaySlots(-1,-1);
         try { log.Note(message); } catch(IOException) { }
         finally { log.Close(); }
-        run.Text="Iniciar"; diagnostics.Enabled=autoSlots.Enabled=useSecond.Enabled=trigger.Enabled=true;
-        profile.Enabled=slot.Enabled=!cfg.AutoSlots; status.Text=message;
+        run.Text="Iniciar"; diagnostics.Enabled=useSecond.Enabled=trigger.Enabled=true;
+        status.Text=message;
     }
     void Tick() {
         if(!running) return;
@@ -187,6 +239,7 @@ public class Tincture : Form {
         using(var frame=new Bitmap(area.Width,area.Height)) {
             using(var g=Graphics.FromImage(frame)) g.CopyFromScreen(area.Location,Point.Empty,area.Size);
             if(!hud.Visible(frame)) {
+                DisplaySlots(-1,-1);
                 foreach(var state in states) state.BreakObservation();
                 hud.Reset();
                 if(clock.ElapsedMilliseconds<retry) return;
@@ -198,9 +251,10 @@ public class Tincture : Form {
             }
             if(!GameFocused()) return;
             if(hadHud!=true) { hadHud=true; log.Note("Barra localizada "+hud.BeltBounds(frame.Size)); }
-            int first=cfg.AutoSlots ? hud.FindItem(frame,0) : cfg.Slot;
-            int second=cfg.UseSecond ? (cfg.AutoSlots ? hud.FindItem(frame,1) : cfg.Second.Slot) : -1;
+            int first=hud.FindItem(frame,0);
+            int second=cfg.UseSecond ? hud.FindItem(frame,1) : -1;
             if(first>=0 && first==second) first=second=-1;
+            DisplaySlots(first,second);
             TrackSlot(0,first,attacking,frame);
             if(cfg.UseSecond) TrackSlot(1,second,attacking,frame);
         }
