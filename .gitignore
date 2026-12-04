@@ -1,0 +1,7 @@
+*.exe
+*.pdb
+bin/
+obj/
+belt.png
+items.png
+Diagnosticos/
