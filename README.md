@@ -35,7 +35,7 @@ O projeto usa **C#**, **Windows Forms**, **.NET Framework** e APIs **Win32**.
 | [DetectorHud.cs](DetectorHud.cs) | Localização da barra, reconhecimento de itens e leitura dos estados do HUD. |
 | [BeltLog.cs](BeltLog.cs) | Registro de eventos e gravação de recortes em sessões de diagnóstico. |
 
-A compilação do detector precisa de duas imagens de referência locais, `belt.png` e `items.png`. Elas são incorporadas ao executável. Para incluir a referência adicional usada em tela cheia, passe também `/resource:assets\fullscreen-items.png,fullscreen-items.png` ao compilador.
+A compilação do detector precisa de duas imagens de referência locais, `belt.png` e `items.png`. Elas são incorporadas ao executável. Para incluir a referência adicional para os modos Janela e Janela em tela cheia, passe também `/resource:assets\display-items.png,display-items.png` ao compilador.
 
 ## Testes
 

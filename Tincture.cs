@@ -1,4 +1,5 @@
 ﻿using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -85,7 +86,8 @@ public class Tincture : Form {
     readonly DetectorHud hud = new DetectorHud();
     readonly BeltLog log=new BeltLog();
     bool? hadHud, wasAttacking, hadFocus;
-    Rectangle lastArea;
+    IntPtr lastWindow;
+    Rectangle lastClient, lastArea;
     long retry;
     [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out Rect r);
@@ -206,7 +208,10 @@ public class Tincture : Form {
         detectedSlots[0]=detectedSlots[1]=-1;
         diagnostics.Enabled=useSecond.Enabled=trigger.Enabled=false;
         hadHud=wasAttacking=hadFocus=null;
-        running=true; DisplaySlots(-1,-1); nextAllowed=0; hud.Reset(); retry=0; states=new SlotState[]{new SlotState(),new SlotState()};
+        running=true;
+        lastWindow=IntPtr.Zero;
+        nextAllowed=0;
+        ResetCapture(true);
         run.Text="Pausar";
         status.Text="Monitoramento ativo. Aguardando ataque no PoE 1.";
     }
@@ -243,11 +248,40 @@ public class Tincture : Form {
         run.Text="Iniciar"; diagnostics.Enabled=useSecond.Enabled=trigger.Enabled=true;
         status.Text=message;
     }
+    void ResetCapture(bool resetSlots) {
+        hud.Reset();
+        retry=0;
+        hadHud=null;
+        if(resetSlots) {
+            detectedSlots[0]=detectedSlots[1]=-1;
+            states=new SlotState[]{new SlotState(),new SlotState()};
+        } else {
+            foreach(var state in states) state.BreakObservation();
+        }
+        DisplaySlots(-1,-1);
+    }
+    bool TryCapture(Rectangle area,Bitmap frame) {
+        try {
+            using(var g=Graphics.FromImage(frame)) g.CopyFromScreen(area.Location,Point.Empty,area.Size);
+            return true;
+        } catch(Win32Exception error) {
+            if(hadHud!=false) log.Note("Captura indisponível: "+error.Message);
+            ResetCapture(true);
+            hadHud=false;
+            retry=clock.ElapsedMilliseconds+250;
+            status.Text="Aguardando a imagem do PoE 1.";
+            return false;
+        }
+    }
     void Tick() {
         if(!running) return;
         if(Down(119)) { Stop("Pausado com F8."); return; }
         bool focus=GameFocused();
-        if(hadFocus!=focus) { hadFocus=focus; log.Note(focus ? "Jogo em foco" : "Aguardando foco no jogo"); }
+        if(hadFocus!=focus) {
+            hadFocus=focus;
+            log.Note(focus ? "Jogo em foco" : "Aguardando foco no jogo");
+            if(focus) ResetCapture(false);
+        }
         if(!focus) {
             foreach(var state in states) state.BreakObservation();
             return;
@@ -258,12 +292,18 @@ public class Tincture : Form {
         Rect r; Point origin=Point.Empty;
         if(!GetClientRect(window,out r) || !ClientToScreen(window,ref origin)) return;
         int height=r.Bottom-r.Top, width=r.Right-r.Left;
-        var area=new Rectangle(origin.X,origin.Y+height-Math.Min(height,320),
-            Math.Min(width,Math.Min(1900,Math.Max(540,height))),Math.Min(height,320));
-        if(area!=lastArea) { hud.Reset(); retry=0; lastArea=area; }
+        var client=new Rectangle(origin.X,origin.Y,width,height);
+        var area=Rectangle.Intersect(new Rectangle(origin.X,origin.Y+height-Math.Min(height,320),
+            Math.Min(width,Math.Min(1900,Math.Max(540,height))),Math.Min(height,320)),
+            SystemInformation.VirtualScreen);
+        if(window!=lastWindow || client!=lastClient || area!=lastArea) {
+            lastWindow=window; lastClient=client; lastArea=area;
+            ResetCapture(true);
+            status.Text="Procurando a barra após a mudança de janela.";
+        }
         if(area.Width<100 || area.Height<60 || (!hud.Located && clock.ElapsedMilliseconds<retry)) return;
         using(var frame=new Bitmap(area.Width,area.Height)) {
-            using(var g=Graphics.FromImage(frame)) g.CopyFromScreen(area.Location,Point.Empty,area.Size);
+            if(!TryCapture(area,frame)) return;
             if(!hud.Visible(frame)) {
                 DisplaySlots(-1,-1);
                 foreach(var state in states) state.BreakObservation();
@@ -276,7 +316,11 @@ public class Tincture : Form {
                 }
             }
             if(!GameFocused()) return;
-            if(hadHud!=true) { hadHud=true; log.Note("Barra localizada "+hud.BeltBounds(frame.Size)); }
+            if(hadHud!=true) {
+                hadHud=true;
+                log.Note("Barra localizada "+hud.BeltBounds(frame.Size));
+                status.Text="Monitoramento ativo. Aguardando ataque no PoE 1.";
+            }
             int first=hud.FindItem(frame,0);
             int second=cfg.UseSecond ? hud.FindItem(frame,1) : -1;
             if(first>=0 && first==second) first=second=-1;

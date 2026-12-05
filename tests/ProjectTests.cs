@@ -131,7 +131,12 @@ internal static class ProjectTests {
                 g.FillRectangle(Brushes.Black, 466, 258, 3, 2);
             }
             Check(hud.Read(frame, 4) == Appearance.Ready, "Quinto slot pronto nao reconhecido");
-            frame.SetPixel(467, 259, Color.Gold);
+            using (var g = Graphics.FromImage(frame)) {
+                g.FillRectangle(Brushes.Gray, 466, 259, 3, 1);
+                g.FillRectangle(Brushes.Black, 466, 257, 3, 1);
+            }
+            Check(hud.Read(frame, 4) == Appearance.Ready, "Faixa deslocada um pixel no quinto slot");
+            frame.SetPixel(467, 257, Color.Gold);
             Check(hud.Read(frame, 4) == Appearance.Cooldown, "Recarga do quinto slot ignorada");
         }
     }

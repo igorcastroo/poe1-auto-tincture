@@ -14,7 +14,8 @@ internal sealed class DetectorHud {
     readonly Color[,] itemColors=new Color[2,80];
     readonly Color[,] fullscreenItemColors=new Color[2,80];
     readonly Color[,] brightFullscreenItemColors=new Color[2,80];
-    readonly bool hasFullscreenReference;
+    readonly Color[,] windowedItemColors=new Color[2,80];
+    readonly bool hasDisplayReferences;
     readonly Point[] framePoints;
     readonly Color[] frameColors;
     int anchorX,anchorY;
@@ -50,13 +51,14 @@ internal sealed class DetectorHud {
             frameColors=Array.ConvertAll(framePoints,p=>bmp.GetPixel(p.X,p.Y));
             LoadItemColors(bmp,itemColors);
         }
-        using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("fullscreen-items.png")) {
+        using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("display-items.png")) {
             if(stream!=null) {
                 using(var bmp=new Bitmap(stream)) {
                     LoadItemColors(bmp,fullscreenItemColors);
                     LoadItemColors(bmp,brightFullscreenItemColors,80);
+                    LoadItemColors(bmp,windowedItemColors,160);
                 }
-                hasFullscreenReference=true;
+                hasDisplayReferences=true;
             }
         }
     }
@@ -152,15 +154,19 @@ internal sealed class DetectorHud {
         return px<0 || py<0 || px>=b.Width || py>=b.Height ? Color.Magenta : b.GetPixel(px,py);
     }
     public Appearance Read(Bitmap b,int slot) {
-        int gold=0,dark=0,empty=0;
+        int gold=0,dark=0,empty=0,upperEmpty=0,scaledEmpty=0;
         // The dark part of the rightmost slot's cooldown strip starts three pixels farther right.
         int stripEnd=slot==4 ? 342 : 339;
-        int stripTop=scale>1.05 ? 257 : 258;
+        int stripTop=scale>1.05 ? 256 : 257;
         for(int y=stripTop;y<=260;y++) for(int x=332;x<=stripEnd;x++) {
             Color c=At(b,slot,x,y);
             if(c.R>210 && c.G>185 && c.B<210 && c.R>c.B+25) return Appearance.Cooldown;
             // The left edge and bottom row pick up changing background colors.
-            if(x>=stripEnd-2 && y<=259 && c.R<80 && c.G<80 && c.B<90) empty++;
+            if(x>=stripEnd-2 && c.R<80 && c.G<80 && c.B<90) {
+                if(y==258 || y==259) empty++;
+                if(y==257 || y==258) upperEmpty++;
+                if(y<=257) scaledEmpty++;
+            }
         }
         for(int x=-14;x<=14;x++) {
             int y=176+(int)Math.Round(x*x*.024);
@@ -171,27 +177,27 @@ internal sealed class DetectorHud {
             }
         }
         if(gold>=15) return Appearance.Active;
-        return gold<5 && dark>=85 && empty>=(stripTop==257 ? 6 : 5) ? Appearance.Ready : Appearance.Unknown;
+        return gold<5 && dark>=85 && (empty>=5 || upperEmpty==6 || scaledEmpty==6) ? Appearance.Ready : Appearance.Unknown;
     }
     public int FindItem(Bitmap frame,int item) {
         double best=100, second=double.MaxValue;
         int match=-1;
+        Color[,] displayColors=scale>1.05 ? fullscreenItemColors : windowedItemColors;
+        bool compareBrightFullscreen=hasDisplayReferences && scale>1.05;
         for(int slot=0;slot<5;slot++) {
             double score=double.MaxValue;
             for(int dy=-2;dy<=2;dy++) for(int dx=-2;dx<=2;dx++) {
-                int i=0, sum=0, fullscreenSum=0, brightFullscreenSum=0;
+                int i=0, sum=0, displaySum=0, brightFullscreenSum=0;
                 for(int y=42;y<=72;y+=2)
                     for(int x=58;x<=74;x+=4) {
                         Color pixel=At(frame,slot,281+x+dx,157+y+dy);
                         sum+=Diff(itemColors[item,i],pixel);
-                        if(hasFullscreenReference && scale>1.05) {
-                            fullscreenSum+=Diff(fullscreenItemColors[item,i],pixel);
-                            brightFullscreenSum+=Diff(brightFullscreenItemColors[item,i],pixel);
-                        }
+                        if(hasDisplayReferences) displaySum+=Diff(displayColors[item,i],pixel);
+                        if(compareBrightFullscreen) brightFullscreenSum+=Diff(brightFullscreenItemColors[item,i],pixel);
                         i++;
                     }
-                if(hasFullscreenReference && scale>1.05)
-                    sum=Math.Min(sum,Math.Min(fullscreenSum,brightFullscreenSum));
+                if(hasDisplayReferences) sum=Math.Min(sum,displaySum);
+                if(compareBrightFullscreen) sum=Math.Min(sum,brightFullscreenSum);
                 score=Math.Min(score,sum/80.0);
             }
             if(score<best) { second=best; best=score; match=slot; }
