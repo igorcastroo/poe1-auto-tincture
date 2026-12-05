@@ -121,11 +121,26 @@ internal static class ProjectTests {
         }
     }
 
+    static void ReadReadyInFifthSlot() {
+        var hud = new DetectorHud();
+        using (var frame = MakeFrame()) {
+            Check(hud.Locate(frame), "Barra ausente");
+            using (var g = Graphics.FromImage(frame)) {
+                g.FillRectangle(Brushes.Black, 458, 172, 34, 14);
+                g.FillRectangle(Brushes.Gray, 458, 258, 8, 2);
+                g.FillRectangle(Brushes.Black, 466, 258, 3, 2);
+            }
+            Check(hud.Read(frame, 4) == Appearance.Ready, "Quinto slot pronto nao reconhecido");
+            frame.SetPixel(467, 259, Color.Gold);
+            Check(hud.Read(frame, 4) == Appearance.Cooldown, "Recarga do quinto slot ignorada");
+        }
+    }
+
     public static int Main() {
         Action[] tests = {
             ActivationNeedsConsecutiveFrames, RecoveryNeedsCooldownAndStableReady,
             InterruptedObservationCancelsPendingPress, LocateAndLoseBelt,
-            ItemsFollowSlotsAndRejectDuplicates, ReadAllAppearances, ReadyWithVariableBackgroundUnderBelt
+            ItemsFollowSlotsAndRejectDuplicates, ReadAllAppearances, ReadyWithVariableBackgroundUnderBelt, ReadReadyInFifthSlot
         };
         int failures = 0;
         foreach (var test in tests) {

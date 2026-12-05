@@ -17,6 +17,8 @@ Automação para Windows que acompanha até duas tinctures na barra do **Path of
 2. Volte ao PoE e segure o botão de ataque configurado. A janela mostra os slots detectados para cada tincture.
 3. Para alterar o botão de ataque ou habilitar a segunda tincture, pressione **F8** ou clique em **Pausar**. Ajuste as opções e clique em **Iniciar** para retomar.
 
+O intervalo entre teclas é sorteado entre os dois valores configurados na tela (padrão de 0 a 1000 ms). Use valores iguais para um intervalo fixo. Quando um item some temporariamente da leitura, o indicador mostra o último slot confirmado.
+
 O aplicativo atua com o PoE em primeiro plano. Por exemplo, se uma tincture reconhecida passar para o slot 4 e esse slot estiver associado a **E**, o aplicativo passa a usar **E**. Se você alterar as teclas no jogo, pause e clique em **Iniciar** outra vez para recarregar o `production_Config.ini`.
 
 ## Diagnóstico
@@ -33,7 +35,7 @@ O projeto usa **C#**, **Windows Forms**, **.NET Framework** e APIs **Win32**.
 | [DetectorHud.cs](DetectorHud.cs) | Localização da barra, reconhecimento de itens e leitura dos estados do HUD. |
 | [BeltLog.cs](BeltLog.cs) | Registro de eventos e gravação de recortes em sessões de diagnóstico. |
 
-A compilação do detector precisa de duas imagens de referência locais, `belt.png` e `items.png`. Elas são incorporadas ao executável.
+A compilação do detector precisa de duas imagens de referência locais, `belt.png` e `items.png`. Elas são incorporadas ao executável. Para incluir a referência adicional usada em tela cheia, passe também `/resource:assets\fullscreen-items.png,fullscreen-items.png` ao compilador.
 
 ## Testes
 

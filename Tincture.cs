@@ -9,6 +9,8 @@ using System.Xml.Serialization;
 public class Settings {
     public string LastMonitor;
     public int Trigger = 2;
+    public int MinDelayMs;
+    public int MaxDelayMs=1000;
     public bool UseSecond;
     public bool EnableDiagnostics=true;
 }
@@ -67,6 +69,7 @@ public class Tincture : Form {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     readonly string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TinctureHUD", "config.xml");
     readonly ComboBox trigger = new ComboBox();
+    readonly NumericUpDown minDelay=new NumericUpDown(), maxDelay=new NumericUpDown();
     readonly Label status = new Label();
     readonly Button run = new Button();
     readonly Timer timer = new Timer();
@@ -94,14 +97,16 @@ public class Tincture : Form {
     public Tincture() {
         Text = "Tincture • PoE 1";
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(510, 374);
+        ClientSize = new Size(510, 419);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
-        Font = new Font("Segoe UI", 10);
+        Font = new Font("Segoe UI", 11);
         BackColor=Color.FromArgb(29,27,25);
         ForeColor=Color.FromArgb(247,238,218);
         Icon=Icon.ExtractAssociatedIcon(typeof(Tincture).Assembly.Location);
-        Controls.Add(new PictureBox { Image=Icon.ToBitmap(), SizeMode=PictureBoxSizeMode.Zoom, Bounds=new Rectangle(20,17,48,48) });
+        var logo=Icon.ToBitmap();
+        Disposed+=delegate { logo.Dispose(); };
+        Controls.Add(new PictureBox { Image=logo, SizeMode=PictureBoxSizeMode.Zoom, Bounds=new Rectangle(20,17,48,48) });
         var title=new Label { Text="Tincture HUD", Font=new Font(Font.FontFamily,19,FontStyle.Bold), Bounds=new Rectangle(78,10,340,38) };
         Controls.Add(title);
         LabelAt("Path of Exile 1",80,47,250,24);
@@ -114,6 +119,7 @@ public class Tincture : Form {
             label.TextAlign=ContentAlignment.MiddleCenter;
             label.BackColor=Color.FromArgb(57,43,29);
             label.ForeColor=Color.Wheat;
+            label.Font=new Font("Segoe UI Semibold",11);
             Controls.Add(label);
         }
         DisplaySlots(-1,-1);
@@ -125,28 +131,39 @@ public class Tincture : Form {
         useSecond.Text="Usar também a tincture B"; useSecond.SetBounds(22,186,465,30);
         useSecond.Checked=cfg.UseSecond; Controls.Add(useSecond);
         useSecond.CheckedChanged+=delegate { cfg.UseSecond=useSecond.Checked; DisplaySlots(-1,-1); Save(); };
-        diagnostics.Text="Gravar log e prints"; diagnostics.SetBounds(22,225,465,30);
+        LabelAt("Intervalo entre teclas (ms)",22,228,220,28);
+        cfg.MaxDelayMs=Math.Max(0,Math.Min(1000,cfg.MaxDelayMs));
+        cfg.MinDelayMs=Math.Max(0,Math.Min(cfg.MaxDelayMs,cfg.MinDelayMs));
+        DelayField(minDelay,260,cfg.MinDelayMs,"Intervalo mínimo");
+        LabelAt("a",360,228,20,28);
+        DelayField(maxDelay,393,cfg.MaxDelayMs,"Intervalo máximo");
+        minDelay.Maximum=cfg.MaxDelayMs;
+        maxDelay.Minimum=cfg.MinDelayMs;
+        minDelay.ValueChanged+=delegate { cfg.MinDelayMs=(int)minDelay.Value; maxDelay.Minimum=minDelay.Value; Save(); };
+        maxDelay.ValueChanged+=delegate { cfg.MaxDelayMs=(int)maxDelay.Value; minDelay.Maximum=maxDelay.Value; Save(); };
+        diagnostics.Text="Gravar log e prints"; diagnostics.SetBounds(22,269,465,30);
         diagnostics.Checked=cfg.EnableDiagnostics; Controls.Add(diagnostics);
         diagnostics.CheckedChanged+=delegate { cfg.EnableDiagnostics=diagnostics.Checked; Save(); };
-        run.SetBounds(22,275,224,42);
+        run.SetBounds(22,319,224,42);
         run.FlatStyle=FlatStyle.Flat;
         run.FlatAppearance.BorderSize=0;
         run.BackColor=Color.FromArgb(239,167,66);
         run.ForeColor=Color.FromArgb(35,26,16);
+        run.Font=new Font("Segoe UI Semibold",11);
         run.Text = "Iniciar";
         run.Click += delegate {
             if (running) { Stop("Pausado."); return; }
             StartMonitoring();
         };
         Controls.Add(run);
-        var folder=new Button(); folder.SetBounds(262,275,225,42); folder.Text="Abrir diagnóstico";
+        var folder=new Button(); folder.SetBounds(262,319,225,42); folder.Text="Abrir diagnóstico";
         folder.FlatStyle=FlatStyle.Flat;
         folder.FlatAppearance.BorderColor=Color.FromArgb(110,99,83);
         folder.Click+=delegate { Directory.CreateDirectory(log.Folder); Process.Start("explorer.exe", "\"" +log.Folder+ "\""); };
         Controls.Add(folder);
         FormClosed+=delegate { timer.Dispose(); log.Close(); };
-        status.SetBounds(22,330,380,40); Controls.Add(status);
-        LabelAt("F8  Pausar",411,330,85,28);
+        status.SetBounds(22,374,380,40); Controls.Add(status);
+        LabelAt("F8  Pausar",411,374,85,28);
         trigger.SelectedIndexChanged += delegate { cfg.Trigger = trigger.SelectedIndex; Save(); };
         timer.Interval = 80; timer.Tick += delegate { try { Tick(); } catch (Exception e) { Stop(e.Message); } }; timer.Start();
         Shown+=delegate { StartMonitoring(); };
@@ -169,10 +186,19 @@ public class Tincture : Form {
         }
         base.OnFormClosed(e);
     }
+    void DelayField(NumericUpDown field,int x,int value,string name) {
+        field.Maximum=1000; field.Value=value; field.AccessibleName=name;
+        field.SetBounds(x,224,94,30); Controls.Add(field);
+    }
+    string SlotText(string name,int current,int previous,int other) {
+        if(current>=0) return name+" · Slot "+(current+1);
+        if(running && previous>=0 && previous!=other) return name+" · Último slot "+(previous+1);
+        return running ? name+" · Procurando" : name+" · —";
+    }
     void DisplaySlots(int first,int second) {
-        slots[0].Text=first<0 ? "A · —" : "A · Slot "+(first+1);
+        slots[0].Text=SlotText("A",first,detectedSlots[0],second);
         slots[1].Visible=cfg.UseSecond;
-        slots[1].Text=second<0 ? "B · —" : "B · Slot "+(second+1);
+        slots[1].Text=SlotText("B",second,detectedSlots[1],first);
     }
     void StartMonitoring() {
         try { LoadKeys(); if(cfg.EnableDiagnostics) log.Start(cfg); }
@@ -180,7 +206,7 @@ public class Tincture : Form {
         detectedSlots[0]=detectedSlots[1]=-1;
         diagnostics.Enabled=useSecond.Enabled=trigger.Enabled=false;
         hadHud=wasAttacking=hadFocus=null;
-        running=true; hud.Reset(); retry=0; states=new SlotState[]{new SlotState(),new SlotState()};
+        running=true; DisplaySlots(-1,-1); nextAllowed=0; hud.Reset(); retry=0; states=new SlotState[]{new SlotState(),new SlotState()};
         run.Text="Pausar";
         status.Text="Monitoramento ativo. Aguardando ataque no PoE 1.";
     }
@@ -293,7 +319,7 @@ public class Tincture : Form {
         if(key==0) { status.Text=slotName+"sem tecla simples na configuração do PoE."; return; }
         keybd_event(key,0,0,UIntPtr.Zero); keybd_event(key,0,2,UIntPtr.Zero);
         state.MarkSent(clock.ElapsedMilliseconds);
-        nextAllowed=clock.ElapsedMilliseconds+random.Next(350,701);
+        nextAllowed=clock.ElapsedMilliseconds+random.Next(cfg.MinDelayMs,cfg.MaxDelayMs+1);
         log.Event(slotName+"tecla enviada ("+(Keys)key+")",frame,hud);
         status.Text="Tecla enviada. Aguardando confirmação visual da ativação.";
     }

@@ -12,6 +12,9 @@ internal sealed class DetectorHud {
     readonly Point[] landmarks;
     readonly Color[] colors;
     readonly Color[,] itemColors=new Color[2,80];
+    readonly Color[,] fullscreenItemColors=new Color[2,80];
+    readonly Color[,] brightFullscreenItemColors=new Color[2,80];
+    readonly bool hasFullscreenReference;
     readonly Point[] framePoints;
     readonly Color[] frameColors;
     int anchorX,anchorY;
@@ -45,17 +48,32 @@ internal sealed class DetectorHud {
             }
             framePoints=frame.ToArray();
             frameColors=Array.ConvertAll(framePoints,p=>bmp.GetPixel(p.X,p.Y));
-            for(int item=0;item<2;item++) {
-                int i=0;
-                for(int y=42;y<=72;y+=2)
-                    for(int x=58;x<=74;x+=4)
-                        itemColors[item,i++]=bmp.GetPixel(x+42*item,y);
+            LoadItemColors(bmp,itemColors);
+        }
+        using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("fullscreen-items.png")) {
+            if(stream!=null) {
+                using(var bmp=new Bitmap(stream)) {
+                    LoadItemColors(bmp,fullscreenItemColors);
+                    LoadItemColors(bmp,brightFullscreenItemColors,80);
+                }
+                hasFullscreenReference=true;
             }
+        }
+    }
+    static void LoadItemColors(Bitmap bmp,Color[,] sample,int yOffset=0) {
+        for(int item=0;item<2;item++) {
+            int i=0;
+            for(int y=42;y<=72;y+=2)
+                for(int x=58;x<=74;x+=4)
+                    sample[item,i++]=bmp.GetPixel(x+42*item,y+yOffset);
         }
     }
     static int Scaled(int v,double s) { return (int)Math.Round(v*s); }
     static int Diff(Color a,Color b) {
         return Math.Abs(a.R-b.R)+Math.Abs(a.G-b.G)+Math.Abs(a.B-b.B);
+    }
+    static bool IsMenuGold(int red,int green,int blue) {
+        return red>=150 && green>=105 && red-green>=30 && green-blue>=55;
     }
     double Score(Bitmap b,int x,int y,double s,double limit) {
         if(x+Scaled(252,s)>=b.Width || y-Scaled(78,s)<0 ||
@@ -93,19 +111,17 @@ internal sealed class DetectorHud {
                 Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),row,0,row.Length);
                 for(int x=2;x<b.Width-120;x++) {
                     int j=x*4;
-                    if(Math.Abs(row[j+2]-209)+Math.Abs(row[j+1]-156)+Math.Abs(row[j]-62)<26)
+                    if(IsMenuGold(row[j+2],row[j+1],row[j]))
                         candidates.Add(new Point(x,y));
                 }
             }
         } finally { b.UnlockBits(data); }
         double best=62;
         foreach(Point p in candidates) {
-            for(int step=10;step<=50;step++) {
-                double s=step*.05;
-                // Reject non-menu candidates with two more letter/background checks.
-                if(p.X+Scaled(14,s)>=b.Width || p.Y<Scaled(10,s)) continue;
-                if(Diff(b.GetPixel(p.X+Scaled(4,s),p.Y),Color.FromArgb(209,156,62))>110 ||
-                   Diff(b.GetPixel(p.X+Scaled(14,s),p.Y),Color.FromArgb(24,24,27))>110) continue;
+            for(int step=50;step<=250;step+=2) {
+                double s=step*.01;
+                // The menu is near the bottom edge, with an offset proportional to HUD scale.
+                if(Math.Abs(b.Height-p.Y-30*s)>8) continue;
                 double score=Score(b,p.X,p.Y,s,best);
                 if(score>=best) continue;
                 best=score; anchorX=p.X; anchorY=p.Y; scale=s;
@@ -137,11 +153,14 @@ internal sealed class DetectorHud {
     }
     public Appearance Read(Bitmap b,int slot) {
         int gold=0,dark=0,empty=0;
-        for(int y=258;y<=260;y++) for(int x=332;x<=339;x++) {
+        // The dark part of the rightmost slot's cooldown strip starts three pixels farther right.
+        int stripEnd=slot==4 ? 342 : 339;
+        int stripTop=scale>1.05 ? 257 : 258;
+        for(int y=stripTop;y<=260;y++) for(int x=332;x<=stripEnd;x++) {
             Color c=At(b,slot,x,y);
             if(c.R>210 && c.G>185 && c.B<210 && c.R>c.B+25) return Appearance.Cooldown;
             // The left edge and bottom row pick up changing background colors.
-            if(x>=337 && y<=259 && c.R<80 && c.G<80 && c.B<90) empty++;
+            if(x>=stripEnd-2 && y<=259 && c.R<80 && c.G<80 && c.B<90) empty++;
         }
         for(int x=-14;x<=14;x++) {
             int y=176+(int)Math.Round(x*x*.024);
@@ -152,7 +171,7 @@ internal sealed class DetectorHud {
             }
         }
         if(gold>=15) return Appearance.Active;
-        return gold<5 && dark>=85 && empty>=5 ? Appearance.Ready : Appearance.Unknown;
+        return gold<5 && dark>=85 && empty>=(stripTop==257 ? 6 : 5) ? Appearance.Ready : Appearance.Unknown;
     }
     public int FindItem(Bitmap frame,int item) {
         double best=100, second=double.MaxValue;
@@ -160,10 +179,19 @@ internal sealed class DetectorHud {
         for(int slot=0;slot<5;slot++) {
             double score=double.MaxValue;
             for(int dy=-2;dy<=2;dy++) for(int dx=-2;dx<=2;dx++) {
-                int i=0, sum=0;
+                int i=0, sum=0, fullscreenSum=0, brightFullscreenSum=0;
                 for(int y=42;y<=72;y+=2)
-                    for(int x=58;x<=74;x+=4)
-                        sum+=Diff(itemColors[item,i++],At(frame,slot,281+x+dx,157+y+dy));
+                    for(int x=58;x<=74;x+=4) {
+                        Color pixel=At(frame,slot,281+x+dx,157+y+dy);
+                        sum+=Diff(itemColors[item,i],pixel);
+                        if(hasFullscreenReference && scale>1.05) {
+                            fullscreenSum+=Diff(fullscreenItemColors[item,i],pixel);
+                            brightFullscreenSum+=Diff(brightFullscreenItemColors[item,i],pixel);
+                        }
+                        i++;
+                    }
+                if(hasFullscreenReference && scale>1.05)
+                    sum=Math.Min(sum,Math.Min(fullscreenSum,brightFullscreenSum));
                 score=Math.Min(score,sum/80.0);
             }
             if(score<best) { second=best; best=score; match=slot; }
